@@ -185,3 +185,30 @@ El primer despliegue (merge a `main` o etiqueta) crea la base e instala las apps
   test). Conecta un monitor externo (UptimeRobot, Better Stack, etc.) a esa URL.
 - **Logs**: `scripts/erp.sh logs -f odoo` (rotados en producción).
 - **Historial**: `deploy-history.log` en cada servidor y *Deployments* en GitHub.
+
+## 9. Agentes de Claude Code para operar la plataforma
+
+En `.claude/agents/` hay subagentes que Claude Code carga al abrir una sesión en
+este repositorio (local o en la nube). Se invocan pidiéndolo en lenguaje natural
+("usa el erp-release-manager para preparar la 1.2.0") o dejando que Claude elija
+según la tarea. Cada uno tiene solo las herramientas que necesita.
+
+| Agente | Para qué | Puede modificar | Límites |
+|---|---|---|---|
+| `erp-release-manager` | Propone el salto SemVer, actualiza `VERSION`, manifests y `CHANGELOG`, deja los comandos de etiquetado | Archivos de `erp/` y commits locales | No crea etiquetas ni PR sin que lo pidas |
+| `erp-odoo-developer` | Campos, vistas, apps nuevas, módulos `biz_*`, con pruebas y `ci-test.sh` | Código en `erp/addons/` | Sin módulos Enterprise, sin tocar el core de Odoo |
+| `erp-deploy-operator` | Estado de despliegues por entorno, logs de fallos, rollback/redespliegue vía `erp-deploy.yml` | Nada en el repo; lanza workflows con tu confirmación | No aprueba producción, no toca secretos |
+| `erp-ci-doctor` | Reproduce y corrige fallos del CI | Código y configuración del ERP | Nunca desactiva pruebas ni linters para pasar |
+| `erp-platform-auditor` | Auditoría de seguridad/configuración, salud en vivo, PR de Dependabot, preparación para producción | Nada (solo lectura) | Informe con evidencias; lo no verificable se declara |
+
+Ejemplos de uso:
+
+- "¿Qué versión toca? Prepara el release." → `erp-release-manager`
+- "Agrega al CRM un campo de presupuesto estimado del cliente." → `erp-odoo-developer`
+- "¿Qué hay en producción y por qué falló el último deploy a pruebas?" → `erp-deploy-operator`
+- "El CI del PR #12 está en rojo." → `erp-ci-doctor`
+- "Haz la auditoría antes de salir a producción." → `erp-platform-auditor`
+
+Las acciones con efecto fuera del repositorio (etiquetas, despliegues,
+rollbacks) siempre requieren tu confirmación explícita, y la aprobación de
+producción sigue siendo humana en GitHub.

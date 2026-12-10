@@ -27,6 +27,7 @@ diagrams**, and occasionally extending the monitor script.
     └── output/               # Sample monitor.json / monitor.html generated with --demo
 erp/                          # Odoo-based CRM/ERP: Docker, 3 environments, DevOps docs
 .github/                      # ERP CI/CD workflows, Dependabot, PR template
+.claude/agents/               # Claude Code subagents for operating the ERP platform
 ```
 
 - **`*.drawio` files** are diagrams.net documents: XML (`<mxfile>` /
@@ -132,6 +133,11 @@ The full process is documented in `erp/docs/DEVOPS.md` (Spanish).
   --check`, `shellcheck` on the scripts and `actionlint` on the workflows.
 - Never commit `erp/.env`, `.release.env`, `backups/` or TLS keys. Client-facing
   text and docs are Spanish. Do not add Odoo Enterprise modules.
+- Platform-management subagents live in `.claude/agents/erp-*.md`
+  (release manager, Odoo developer, deploy operator, CI doctor, read-only
+  auditor); see `erp/docs/DEVOPS.md` §9. Keep their guardrails (no tags,
+  deploys or PRs without explicit user confirmation; never approve production;
+  never disable tests) when editing them.
 - Odoo 19 API notes: list views are `<list>`, demo data is opt-in
   (`--with-demo`), `odoo neutralize` makes a DB copy safe for non-prod.
 
