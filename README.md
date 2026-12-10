@@ -12,6 +12,11 @@ Project Mgmt
   la probabilidad de cubrir el spread de cada partido y genera un dashboard HTML autocontenido
   que se refresca solo. Ver [`nfl/README.md`](nfl/README.md).
 
+- `erp/` — **CRM/ERP del negocio sobre Odoo Community 19**: imagen Docker, entornos de
+  desarrollo, pruebas y producción, y proceso DevOps en GitHub Actions (CI en cada PR,
+  despliegue automático a desarrollo, candidatos a pruebas y producción con aprobación).
+  Ver [`erp/README.md`](erp/README.md) y [`erp/docs/DEVOPS.md`](erp/docs/DEVOPS.md).
+
 - `t8/` — **T8 IT Service Desk**: espacio de diseño de una plataforma de mesa de servicio
   agéntica (ITIL 4 + KCS v6). Actualmente solo documentación de arquitectura, sin código.
   Ver [`t8/README.md`](t8/README.md).

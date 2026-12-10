@@ -3,3 +3,10 @@ __pycache__/
 
 # Quiniela personal del dashboard NFL (usa nfl/picks.example.json como plantilla)
 nfl/picks.json
+
+# ERP: secretos, respaldos y estado de despliegue (nunca se versionan)
+erp/.env
+erp/.release.env
+erp/backups/
+erp/deploy-history.log
+erp/nginx/certs/*.pem

@@ -1,0 +1,2 @@
+# Dependencias Python adicionales para módulos propios u OCA.
+# Se instalan en la imagen (Dockerfile). Fija versiones exactas.

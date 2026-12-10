@@ -1,0 +1,89 @@
+# Integración continua del ERP: se ejecuta en cada pull request que toca erp/
+# y la reutiliza el pipeline de entrega (erp-cd.yml) antes de publicar imágenes.
+name: "ERP · CI"
+
+on:
+  pull_request:
+    paths:
+      - "erp/**"
+      - ".github/workflows/erp-*.yml"
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: erp-ci-${{ github.workflow_ref }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: erp
+
+jobs:
+  lint:
+    name: Lint y validaciones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Python (ruff)
+        run: |
+          pip install --quiet ruff==0.16.9
+          ruff check .
+          ruff format --check .
+
+      - name: XML bien formado
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys, xml.etree.ElementTree as ET
+          bad = 0
+          for f in pathlib.Path("addons").rglob("*.xml"):
+              try:
+                  ET.parse(f)
+              except ET.ParseError as e:
+                  print(f"::error file=erp/{f}::{e}"); bad += 1
+          sys.exit(bad)
+          PY
+
+      - name: Shell (shellcheck)
+        run: shellcheck -x -P SCRIPTDIR/.. scripts/*.sh docker/*.sh
+
+      - name: Versionado (VERSION, manifests, CHANGELOG)
+        run: python3 scripts/check_version.py
+
+      - name: Docker Compose de los tres entornos
+        run: |
+          for env in dev test prod; do
+            cp "env/${env}.env.example" .env
+            docker compose --env-file .env -f compose.yaml -f "compose.${env}.yaml" config --quiet
+            echo "compose ${env}: OK"
+          done
+          rm .env
+
+  test:
+    name: Pruebas Odoo
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir imagen
+        uses: docker/build-push-action@v6
+        with:
+          context: erp
+          load: true
+          tags: p-erp:ci
+          cache-from: type=gha,scope=erp
+          cache-to: type=gha,scope=erp,mode=max
+
+      - name: Instalar módulos y correr pruebas en una base nueva
+        run: scripts/ci-test.sh p-erp:ci

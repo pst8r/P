@@ -1,0 +1,34 @@
+# PRODUCCIÓN
+# - Multiproceso (workers) detrás de nginx con TLS; Odoo y PostgreSQL no se
+#   exponen fuera de la red de Docker.
+# - Gestor de bases de datos deshabilitado (list_db = False).
+# - Logs rotados para no llenar el disco.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
+services:
+  db:
+    <<: *logging
+    shm_size: 256mb
+
+  odoo:
+    <<: *logging
+
+  nginx:
+    <<: *logging
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    depends_on:
+      - odoo
+    environment:
+      ERP_DOMAIN: ${ERP_DOMAIN:?define ERP_DOMAIN en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/odoo.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/certs:/etc/nginx/certs:ro

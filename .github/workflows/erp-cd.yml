@@ -1,0 +1,198 @@
+# Entrega continua del ERP. "Construir una vez, promover siempre":
+#
+#   push a main                 -> prueba, construye ghcr.io/<owner>/p-erp:sha-<commit> -> DESARROLLO
+#   etiqueta erp-vX.Y.Z-rc.N    -> re-etiqueta esa misma imagen como X.Y.Z-rc.N        -> PRUEBAS
+#   etiqueta erp-vX.Y.Z         -> re-etiqueta la imagen probada como X.Y.Z y stable    -> PRODUCCIÓN
+#                                  (requiere aprobación en el environment "production")
+name: "ERP · CD"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "erp/**"
+      - ".github/workflows/erp-*.yml"
+    tags: ["erp-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: erp-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Planificar
+    runs-on: ubuntu-24.04
+    outputs:
+      kind: ${{ steps.plan.outputs.kind }}
+      version: ${{ steps.plan.outputs.version }}
+      image: ${{ steps.plan.outputs.image }}
+      sha_tag: ${{ steps.plan.outputs.sha_tag }}
+      environment: ${{ steps.plan.outputs.environment }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        name: Calcular versión y entorno destino
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${OWNER,,}/p-erp"
+          sha_tag="sha-${GITHUB_SHA::7}"
+          base="$(cat erp/VERSION)"
+          if [[ "$REF_TYPE" == tag ]]; then
+            python3 erp/scripts/check_version.py --tag "$REF_NAME"
+            git fetch --quiet origin main
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+              || { echo "::error::La etiqueta $REF_NAME debe apuntar a un commit de main"; exit 1; }
+            version="${REF_NAME#erp-v}"
+            if [[ "$version" == *-rc.* ]]; then
+              kind=rc; environment=testing
+            else
+              kind=release; environment=production
+              # Solo llega a producción lo que antes se validó en pruebas.
+              git tag --points-at "$GITHUB_SHA" | grep -qE "^erp-v${version//./\\.}-rc\.[0-9]+$" \
+                || { echo "::error::Antes de erp-v${version} etiqueta y valida erp-v${version}-rc.N en este mismo commit"; exit 1; }
+            fi
+          else
+            python3 erp/scripts/check_version.py
+            kind=dev; environment=development
+            version="${base}-dev.${GITHUB_RUN_NUMBER}+${GITHUB_SHA::7}"
+          fi
+          {
+            echo "kind=$kind"; echo "version=$version"; echo "image=$image"
+            echo "sha_tag=$sha_tag"; echo "environment=$environment"
+          } | tee -a "$GITHUB_OUTPUT"
+          echo "### ${kind} · ${version} → ${environment}" >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: CI
+    needs: plan
+    if: needs.plan.outputs.kind == 'dev'
+    uses: ./.github/workflows/erp-ci.yml
+
+  publish:
+    name: Publicar imagen
+    needs: [plan, ci]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.ci.result == 'success' || needs.ci.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.out.outputs.ref }}
+    env:
+      IMAGE: ${{ needs.plan.outputs.image }}
+      SHA_TAG: ${{ needs.plan.outputs.sha_tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      KIND: ${{ needs.plan.outputs.kind }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: ¿Existe ya la imagen de este commit?
+        id: exists
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$SHA_TAG" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Construcción: siempre en main; en etiquetas solo si el commit no tenía imagen
+      # (p. ej. el último cambio de main no tocó erp/). En ese caso se prueba aquí.
+      - name: Construir
+        if: steps.exists.outputs.found == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: erp
+          load: true
+          tags: ${{ env.IMAGE }}:${{ env.SHA_TAG }}
+          build-args: |
+            ERP_VERSION=${{ env.VERSION }}
+            GIT_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=erp
+          cache-to: type=gha,scope=erp,mode=max
+
+      - name: Probar imagen construida desde etiqueta
+        if: steps.exists.outputs.found == 'false' && env.KIND != 'dev'
+        working-directory: erp
+        run: scripts/ci-test.sh "$IMAGE:$SHA_TAG"
+
+      - name: Subir imagen del commit
+        if: steps.exists.outputs.found == 'false'
+        run: |
+          docker push "$IMAGE:$SHA_TAG"
+          if [[ "$KIND" == dev ]]; then
+            docker buildx imagetools create -t "$IMAGE:main" "$IMAGE:$SHA_TAG"
+          fi
+
+      - name: Promover (re-etiquetar sin reconstruir)
+        if: env.KIND != 'dev'
+        run: |
+          tags=(-t "$IMAGE:$VERSION")
+          if [[ "$KIND" == release ]]; then
+            tags+=(-t "$IMAGE:${VERSION%.*}" -t "$IMAGE:stable")
+          fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$SHA_TAG"
+
+      - id: out
+        run: |
+          if [[ "$KIND" == dev ]]; then echo "ref=$IMAGE:$SHA_TAG"; else echo "ref=$IMAGE:$VERSION"; fi >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Desplegar
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    uses: ./.github/workflows/erp-deploy.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      environment: ${{ needs.plan.outputs.environment }}
+      image: ${{ needs.publish.outputs.ref }}
+    secrets: inherit
+
+  release:
+    name: GitHub Release
+    needs: [plan, deploy]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.plan.outputs.kind != 'dev' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Crear release con la sección del CHANGELOG
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          KIND: ${{ needs.plan.outputs.kind }}
+          IMAGE: ${{ needs.plan.outputs.image }}
+          ENVIRONMENT: ${{ needs.plan.outputs.environment }}
+        run: |
+          set -euo pipefail
+          base="${VERSION%%-*}"
+          notes="$(awk -v v="## [$base]" 'index($0, v)==1 {p=1; next} /^## \[/ && p {exit} p' erp/CHANGELOG.md)"
+          # shellcheck disable=SC2016  # las comillas invertidas son Markdown
+          body="$(printf 'Imagen: `%s:%s`\nDesplegada en: **%s**\n\n%s\n' "$IMAGE" "$VERSION" "$ENVIRONMENT" "$notes")"
+          prerelease=false; [[ "$KIND" == rc ]] && prerelease=true
+          gh api "repos/${GITHUB_REPOSITORY}/releases" \
+            -f tag_name="$TAG" -f name="ERP $VERSION" -f body="$body" -F prerelease="$prerelease"

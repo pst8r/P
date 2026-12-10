@@ -1,0 +1,29 @@
+# PRUEBAS / STAGING — réplica de producción para validar releases (UAT).
+# - Misma imagen, procesos y proxy que producción.
+# - El correo nunca sale: Mailpit lo atrapa (UI solo en localhost del servidor,
+#   accede con un túnel SSH: ssh -L 8025:127.0.0.1:8025 servidor).
+services:
+  odoo:
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  nginx:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    depends_on:
+      - odoo
+    environment:
+      ERP_DOMAIN: ${ERP_DOMAIN:?define ERP_DOMAIN en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/odoo.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/certs:/etc/nginx/certs:ro

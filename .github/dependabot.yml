@@ -1,0 +1,28 @@
+# Actualizaciones automáticas (abren PR que pasan por el CI del ERP).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Nueva imagen base de Odoo (parches diarios de seguridad/bugs) y PostgreSQL/nginx.
+  - package-ecosystem: docker
+    directory: /erp
+    schedule:
+      interval: weekly
+    ignore:
+      # Saltar de serie (19 -> 20) es una migración planificada, no un parche.
+      - dependency-name: odoo
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker-compose
+    directory: /erp
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

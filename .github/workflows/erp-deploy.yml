@@ -1,0 +1,134 @@
+# Despliegue de una imagen del ERP a un entorno vía SSH + Docker Compose.
+# - Lo llama erp-cd.yml automáticamente.
+# - También se lanza a mano (Actions -> ERP · Deploy -> Run workflow) para
+#   reinstalar o hacer ROLLBACK a cualquier versión publicada.
+name: "ERP · Deploy"
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      image:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Entorno destino
+        type: choice
+        options: [development, testing, production]
+        required: true
+      version:
+        description: "Etiqueta de la imagen (producción: X.Y.Z; pruebas: X.Y.Z-rc.N; desarrollo: sha-abc1234 o main)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: erp-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.ERP_URL }}
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      INPUT_IMAGE: ${{ inputs.image }}
+      INPUT_VERSION: ${{ inputs.version }}
+      OWNER: ${{ github.repository_owner }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/erp' }}
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Resolver imagen
+        id: image
+        run: |
+          set -euo pipefail
+          if [[ -n "$INPUT_IMAGE" ]]; then
+            image="$INPUT_IMAGE"
+          else
+            [[ "$INPUT_VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::Versión inválida"; exit 1; }
+            if [[ "$TARGET_ENV" == production && ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::A producción solo se despliegan versiones finales X.Y.Z"; exit 1
+            fi
+            image="ghcr.io/${OWNER,,}/p-erp:${INPUT_VERSION}"
+          fi
+          [[ "$image" =~ ^ghcr\.io/[a-z0-9._/-]+:[A-Za-z0-9._-]+$ ]] || { echo "::error::Imagen inválida: $image"; exit 1; }
+          echo "ref=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SSH_HOST" && -n "$SSH_PRIVATE_KEY" && -n "$SSH_KNOWN_HOSTS" ]] \
+            || { echo "::error::Faltan secretos SSH_HOST / SSH_PRIVATE_KEY / SSH_KNOWN_HOSTS en el environment $TARGET_ENV"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CFG
+          Host erp
+            HostName ${SSH_HOST}
+            User ${SSH_USER:-deploy}
+            Port ${SSH_PORT}
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          CFG
+
+      - name: Copiar compose, nginx y scripts al servidor
+        working-directory: erp
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2029  # expansión local intencional
+          ssh erp "mkdir -p '$DEPLOY_PATH/scripts' '$DEPLOY_PATH/nginx/certs' && test -f '$DEPLOY_PATH/.env'" \
+            || { echo "::error::Crea $DEPLOY_PATH/.env en el servidor (ver erp/env/*.env.example)"; exit 1; }
+          scp -q compose*.yaml "erp:$DEPLOY_PATH/"
+          scp -q nginx/odoo.conf.template "erp:$DEPLOY_PATH/nginx/"
+          scp -q scripts/*.sh "erp:$DEPLOY_PATH/scripts/"
+          # shellcheck disable=SC2029  # expansión local intencional
+          ssh erp "chmod +x '$DEPLOY_PATH'/scripts/*.sh"
+
+      - name: Desplegar
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGISTRY_USER: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2029  # expansión local intencional
+          printf '%s' "$REGISTRY_TOKEN" | ssh erp "docker login ghcr.io -u '$REGISTRY_USER' --password-stdin >/dev/null"
+          trap 'ssh erp "docker logout ghcr.io >/dev/null" || true' EXIT
+          # shellcheck disable=SC2029  # expansión local intencional
+          ssh erp "cd '$DEPLOY_PATH' && scripts/deploy.sh '$IMAGE'"
+
+      - name: Smoke test
+        if: vars.ERP_URL != ''
+        env:
+          ERP_URL: ${{ vars.ERP_URL }}
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$ERP_URL/web/health"
+          curl -fsS -o /dev/null --retry 3 --retry-all-errors "$ERP_URL/web/login"
+
+      - name: Resumen
+        if: always()
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          STATUS: ${{ job.status }}
+        run: |
+          echo "### Despliegue ${TARGET_ENV}: ${STATUS}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Imagen: \`${IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
