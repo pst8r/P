@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__odoo__context",
+      "mcp__odoo__list_models",
+      "mcp__odoo__fields",
+      "mcp__odoo__search_read",
+      "mcp__odoo__read_group",
+      "mcp__odoo-admin__context",
+      "mcp__odoo-admin__list_models",
+      "mcp__odoo-admin__fields",
+      "mcp__odoo-admin__search_read",
+      "mcp__odoo-admin__read_group"
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "odoo": {
+      "command": "sh",
+      "args": ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/erp/mcp/odoo_mcp.py\""],
+      "env": {
+        "ODOO_URL": "${ODOO_URL:-http://localhost:8069}",
+        "ODOO_DB": "${ODOO_DB:-erp_dev}",
+        "ODOO_API_KEY": "${ODOO_API_KEY:-}",
+        "ODOO_ENV": "${ODOO_ENV:-dev}",
+        "ODOO_MCP_WRITE": "${ODOO_MCP_WRITE:-}",
+        "ODOO_MCP_MODELS": "${ODOO_MCP_MODELS:-}"
+      }
+    },
+    "odoo-admin": {
+      "command": "sh",
+      "args": ["-c", "exec python3 \"$(git rev-parse --show-toplevel)/erp/mcp/odoo_mcp.py\""],
+      "env": {
+        "ODOO_URL": "${ODOO_URL:-http://localhost:8069}",
+        "ODOO_DB": "${ODOO_DB:-erp_dev}",
+        "ODOO_API_KEY": "${ODOO_ADMIN_API_KEY:-}",
+        "ODOO_ENV": "${ODOO_ENV:-dev}",
+        "ODOO_MCP_WRITE": "${ODOO_MCP_WRITE:-}",
+        "ODOO_MCP_ADMIN": "1"
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# Solo en tu equipo (ERP_HOT_RELOAD=1 en .env): edita addons/ y recarga el
+# navegador sin reconstruir la imagen. Tras cambiar Python o el manifest:
+#   scripts/erp.sh restart odoo   (y actualiza el módulo desde Apps o con -u)
+services:
+  odoo:
+    command: ["odoo", "--dev=xml,qweb"]
+    volumes:
+      - ./addons:/mnt/extra-addons:ro

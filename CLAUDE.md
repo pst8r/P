@@ -25,6 +25,10 @@ diagrams**, and occasionally extending the monitor script.
     ├── config.json           # Watchlist, indicator/signal thresholds, risk parameters
     ├── stock_monitor.py      # Stdlib-only script; yfinance optional for live data
     └── output/               # Sample monitor.json / monitor.html generated with --demo
+erp/                          # Odoo-based CRM/ERP: Docker, 3 environments, DevOps docs
+.github/                      # ERP CI/CD workflows, Dependabot, PR template
+.claude/agents/               # Subagents: ERP platform (erp-*) and Odoo business ops (odoo-*)
+.mcp.json                     # MCP servers odoo / odoo-admin (erp/mcp/odoo_mcp.py)
 ```
 
 - **`*.drawio` files** are diagrams.net documents: XML (`<mxfile>` /
@@ -108,6 +112,42 @@ a game's combined total) against live results.
 - Same house rules as the monitor: no CDN scripts or fonts and hand-rolled SVG
   charts (team crests are the one allowed remote asset), Spanish client-facing
   text, and the "not betting advice" disclaimer stays.
+
+### About the ERP (Odoo)
+
+`erp/` packages **Odoo Community 19.0** (LGPL-3) as one Docker image with the
+custom addon `erp/addons/biz_base` (its `depends` list = the business apps:
+CRM, Sales, Invoicing, Purchase, Inventory, Project, Employees). The same image
+is promoted through three environments (dev / test / prod), each defined by
+`compose.yaml` + `compose.<env>.yaml` and `config/<env>.conf` (an odoo.conf
+template whose `${VARS}` are filled from the server's `.env` at container start).
+The full process is documented in `erp/docs/DEVOPS.md` (Spanish).
+
+- Pipeline: `.github/workflows/erp-ci.yml` (PRs), `erp-cd.yml` (push to `main`
+  → development; tag `erp-vX.Y.Z-rc.N` → testing; tag `erp-vX.Y.Z` → production
+  with approval), `erp-deploy.yml` (SSH deploy, also manual rollback).
+- Versioning: SemVer in `erp/VERSION`; addon manifests must be
+  `19.0.X.Y.Z`; `erp/CHANGELOG.md` needs a `## [X.Y.Z]` section. Use
+  `erp/scripts/release.sh X.Y.Z`; `scripts/check_version.py` enforces it in CI.
+- "Tested" for the ERP means `erp/scripts/ci-test.sh` passes (installs the
+  addons on a fresh DB and runs Odoo tests), plus `ruff check`, `ruff format
+  --check`, `shellcheck` on the scripts and `actionlint` on the workflows.
+- Never commit `erp/.env`, `.release.env`, `backups/` or TLS keys. Client-facing
+  text and docs are Spanish. Do not add Odoo Enterprise modules.
+- Platform-management subagents live in `.claude/agents/erp-*.md`
+  (release manager, Odoo developer, deploy operator, CI doctor, read-only
+  auditor); see `erp/docs/DEVOPS.md` §9. Keep their guardrails (no tags,
+  deploys or PRs without explicit user confirmation; never approve production;
+  never disable tests) when editing them.
+- Functional Odoo agents (`.claude/agents/odoo-*.md`) operate the business
+  modules through the stdlib MCP server `erp/mcp/odoo_mcp.py` (registered in
+  `.mcp.json` as `odoo` and `odoo-admin`; JSON-2 API + user API key). Keep its
+  policy layers (prod read-only by default, admin-only protected models, no
+  `unlink`, audit log) and the agents' confirm-before-write rule. Recipes in
+  `erp/mcp/RECETAS.md` are marked ✅ only when run against real Odoo 19; tests:
+  `python3 -m unittest discover -s erp/mcp/tests`.
+- Odoo 19 API notes: list views are `<list>`, demo data is opt-in
+  (`--with-demo`), `odoo neutralize` makes a DB copy safe for non-prod.
 
 ## Development workflow
 
