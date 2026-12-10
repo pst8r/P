@@ -9,6 +9,9 @@ Facturación/Contabilidad, Compras, Inventario, Proyectos y Empleados**.
 Se pueden sumar más por entorno con `ODOO_EXTRA_MODULES` (p. ej. `l10n_mx` para
 la localización fiscal de México, `mrp`, `point_of_sale`, `website`, `hr_holidays`).
 
+> Agentes de Claude para operar los módulos (CRM, ventas, contabilidad…):
+> **[mcp/README.md](mcp/README.md)**.
+>
 > El proceso completo (ramas, versiones, pipeline, configuración de GitHub,
 > servidores, rollback) está en **[docs/DEVOPS.md](docs/DEVOPS.md)**.
 
@@ -66,7 +69,8 @@ erp/
 ├── nginx/odoo.conf.template # proxy inverso con TLS y websocket
 ├── addons/biz_base/         # módulo raíz: apps instaladas + personalizaciones + tests
 ├── docker/                  # entrypoint que genera odoo.conf por entorno
-├── scripts/                 # init, backup, restore, deploy (con rollback), release, CI
+├── scripts/                 # init, backup, restore, deploy (con rollback), release, CI, API keys
+├── mcp/                     # servidor MCP para agentes funcionales + recetas + pruebas
 └── docs/DEVOPS.md           # proceso DevOps completo
 ```
 

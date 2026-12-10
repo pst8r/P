@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - "erp/**"
+      - ".mcp.json"
       - ".github/workflows/erp-*.yml"
   workflow_call:
 
@@ -38,6 +39,9 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Servidor MCP de agentes (pruebas unitarias)
+        run: python3 -m unittest discover -s mcp/tests -v
+
       - name: XML bien formado
         run: |
           python3 - <<'PY'
@@ -52,7 +56,9 @@ jobs:
           PY
 
       - name: Shell (shellcheck)
-        run: shellcheck -x -P SCRIPTDIR/.. scripts/*.sh docker/*.sh
+        run: |
+          shellcheck -x -P SCRIPTDIR/.. scripts/*.sh docker/*.sh
+          python3 -m json.tool ../.mcp.json > /dev/null
 
       - name: Versionado (VERSION, manifests, CHANGELOG)
         run: python3 scripts/check_version.py

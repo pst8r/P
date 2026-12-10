@@ -27,7 +27,8 @@ diagrams**, and occasionally extending the monitor script.
     └── output/               # Sample monitor.json / monitor.html generated with --demo
 erp/                          # Odoo-based CRM/ERP: Docker, 3 environments, DevOps docs
 .github/                      # ERP CI/CD workflows, Dependabot, PR template
-.claude/agents/               # Claude Code subagents for operating the ERP platform
+.claude/agents/               # Subagents: ERP platform (erp-*) and Odoo business ops (odoo-*)
+.mcp.json                     # MCP servers odoo / odoo-admin (erp/mcp/odoo_mcp.py)
 ```
 
 - **`*.drawio` files** are diagrams.net documents: XML (`<mxfile>` /
@@ -138,6 +139,13 @@ The full process is documented in `erp/docs/DEVOPS.md` (Spanish).
   auditor); see `erp/docs/DEVOPS.md` §9. Keep their guardrails (no tags,
   deploys or PRs without explicit user confirmation; never approve production;
   never disable tests) when editing them.
+- Functional Odoo agents (`.claude/agents/odoo-*.md`) operate the business
+  modules through the stdlib MCP server `erp/mcp/odoo_mcp.py` (registered in
+  `.mcp.json` as `odoo` and `odoo-admin`; JSON-2 API + user API key). Keep its
+  policy layers (prod read-only by default, admin-only protected models, no
+  `unlink`, audit log) and the agents' confirm-before-write rule. Recipes in
+  `erp/mcp/RECETAS.md` are marked ✅ only when run against real Odoo 19; tests:
+  `python3 -m unittest discover -s erp/mcp/tests`.
 - Odoo 19 API notes: list views are `<list>`, demo data is opt-in
   (`--with-demo`), `odoo neutralize` makes a DB copy safe for non-prod.
 

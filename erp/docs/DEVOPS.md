@@ -212,3 +212,14 @@ Ejemplos de uso:
 Las acciones con efecto fuera del repositorio (etiquetas, despliegues,
 rollbacks) siempre requieren tu confirmación explícita, y la aprobación de
 producción sigue siendo humana en GitHub.
+
+## 10. Agentes funcionales de Odoo (operación del negocio)
+
+Además de los agentes de plataforma, hay agentes que **operan los módulos de
+Odoo** a través de un servidor MCP propio (`erp/mcp/odoo_mcp.py`) que usa la
+API JSON-2 con la API key de un usuario de integración: `odoo-crm`,
+`odoo-ventas`, `odoo-contabilidad`, `odoo-inventario`, `odoo-compras`,
+`odoo-proyectos`, `odoo-rrhh`, `odoo-analista` (solo lectura) y `odoo-admin`.
+Producción es de solo lectura por defecto, cada escritura requiere tu
+aprobación y queda auditada. Guía completa en [`erp/mcp/README.md`](../mcp/README.md);
+recetas probadas en [`erp/mcp/RECETAS.md`](../mcp/RECETAS.md).
