@@ -18,7 +18,7 @@ DB_PASSWORD=ci-only
 ODOO_ADMIN_PASSWORD=ci-only
 ENV
 dcci() { ERP_IMAGE="$image" docker compose -p erp-ci --env-file .env -f compose.yaml -f compose.dev.yaml "$@"; }
-# shellcheck disable=SC2329  # se invoca vía trap
+# shellcheck disable=SC2317,SC2329  # se invoca vía trap (código según versión de shellcheck)
 cleanup() {
     dcci down -v >/dev/null 2>&1 || true
     if [[ -f "$tmp/env.bak" ]]; then cp "$tmp/env.bak" .env; else rm -f .env; fi
